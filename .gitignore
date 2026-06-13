@@ -1,0 +1,24 @@
+# 파이썬 캐시 및 가상환경 설정
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+env/
+ENV/
+
+# 로컬 SQLite 데이터베이스 파일 (개발/테스트용)
+*.sqlite3
+*.db
+
+# 운영체제 임시 파일
+.DS_Store
+Thumbs.db
+
+# IDE 및 에디터 설정
+.vscode/
+.idea/
+
+# Node.js 패키지 디렉터리 (향후 추가될 경우를 대비)
+node_modules/
