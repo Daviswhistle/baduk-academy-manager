@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -470,20 +471,46 @@ class AcademyRepository:
             raise ValueError("백업 파일 형식이 올바르지 않습니다.")
 
         expected_tables = ["students", "attendance", "student_events", "closures", "settings"]
-        with self.connect() as conn:
-            for table in reversed(expected_tables):
-                conn.execute(f"DELETE FROM {table}")
+        
+        # 1. 안전한 데이터 복원을 위해 물리 DB 백업 파일 임시 생성
+        backup_path = self.db_path.with_suffix(".sqlite3.bak")
+        has_original = self.db_path.exists()
+        if has_original:
+            try:
+                shutil.copy2(self.db_path, backup_path)
+            except Exception as e:
+                raise RuntimeError(f"복원 준비 단계에서 임시 백업본 생성 실패: {str(e)}")
 
-            for table in expected_tables:
-                rows = tables.get(table, [])
-                if not rows:
-                    continue
-                for row in rows:
-                    columns = list(row.keys())
-                    placeholders = ", ".join("?" for _ in columns)
-                    column_sql = ", ".join(columns)
-                    conn.execute(
-                        f"INSERT INTO {table}({column_sql}) VALUES({placeholders})",
-                        [row[column] for column in columns],
-                    )
-            self._ensure_default_settings(conn)
+        try:
+            # 2. 데이터베이스 비우고 테이블 복원 작업 시작
+            with self.connect() as conn:
+                for table in reversed(expected_tables):
+                    conn.execute(f"DELETE FROM {table}")
+
+                for table in expected_tables:
+                    rows = tables.get(table, [])
+                    if not rows:
+                        continue
+                    for row in rows:
+                        columns = list(row.keys())
+                        placeholders = ", ".join("?" for _ in columns)
+                        column_sql = ", ".join(columns)
+                        conn.execute(
+                            f"INSERT INTO {table}({column_sql}) VALUES({placeholders})",
+                            [row[column] for column in columns],
+                        )
+                self._ensure_default_settings(conn)
+            
+            # 성공했다면 백업용 임시 파일 삭제
+            if backup_path.exists():
+                backup_path.unlink()
+
+        except Exception as exc:
+            # 3. 오류 발생 시 원본 DB 백업본으로 강제 복원 및 복구
+            if has_original and backup_path.exists():
+                try:
+                    shutil.copy2(backup_path, self.db_path)
+                    backup_path.unlink()
+                except Exception as rollback_err:
+                    raise RuntimeError(f"복원 실패 후 데이터베이스 원상 복구 도중 심각한 에러 발생: {str(rollback_err)}") from exc
+            raise ValueError(f"데이터 복원 도중 오류가 발생하여 이전 상태로 복구했습니다: {str(exc)}") from exc

@@ -109,6 +109,44 @@ class ServerStateTest(unittest.TestCase):
             self.assertEqual(repo.attendance_for_month(2026, 6), {})
             self.assertEqual(repo.list_student_events(year=2026, month=6), [])
 
+    def test_restore_backup_rollback_on_failure(self):
+        with TemporaryDirectory() as tmp:
+            db_file = Path(tmp) / "rollback.sqlite3"
+            repo = AcademyRepository(db_file)
+            
+            # 원본 학생 등록
+            repo.save_student(
+                {
+                    "name": "오리지널학생",
+                    "guardian_name": "보호자",
+                    "phone": "010",
+                    "monthly_fee": 150_000,
+                    "scheduled_days": 8,
+                    "class_weekdays": "",
+                    "active": 1,
+                    "memo": "",
+                }
+            )
+            
+            # 잘못된 백업 파일 본체 (고의적으로 쿼리 실패 유발하도록 구성)
+            malformed_backup = {
+                "tables": {
+                    "students": [
+                        # id 필드가 문자열이거나 유효하지 않은 컬럼명을 포함
+                        {"name": "새로운학생", "invalid_column": "error"}
+                    ]
+                }
+            }
+            
+            # 복원 중 OperationalError/ValueError가 나는지 확인
+            with self.assertRaises(Exception):
+                repo.restore_backup_dict(malformed_backup)
+                
+            # 예외 발생 이후에도 원본 데이터가 롤백되어 멀쩡히 존재하는지 확인
+            students = repo.list_students(include_inactive=True)
+            self.assertEqual(len(students), 1)
+            self.assertEqual(students[0]["name"], "오리지널학생")
+
 
 if __name__ == "__main__":
     unittest.main()
