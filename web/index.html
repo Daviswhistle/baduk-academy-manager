@@ -46,40 +46,73 @@
         </header>
 
         <section id="dashboardView" class="view active">
-          <section class="workflow-grid">
-            <button class="workflow-card" data-go-view="students" type="button">
-              <span>1</span>
-              <strong>학생 등록</strong>
-              <em>수강료 · 요일 · 기준일수</em>
-            </button>
-            <button class="workflow-card" data-go-view="calendar" data-calendar-mode="academy" type="button">
-              <span>2</span>
-              <strong>출석 달력</strong>
-              <em>전체 · 학생별 출석</em>
-            </button>
-            <button class="workflow-card active" data-go-view="dashboard" type="button">
-              <span>3</span>
-              <strong>청구 확인</strong>
-              <em>출석 공제 · CSV</em>
-            </button>
-          </section>
+          <!-- 학원 운영 3단계 비주얼 가이드 워크플로우 -->
+          <div class="workflow-section">
+            <h2 class="section-title">학원 운영 3단계 핵심 흐름</h2>
+            <p class="section-desc">왼쪽 1단계부터 순서대로 진행하시면 자동으로 이번 달 수강료가 계산됩니다.</p>
+            
+            <section class="workflow-grid">
+              <button class="workflow-card step-1" data-go-view="students" type="button">
+                <span class="step-num">1</span>
+                <div class="step-content">
+                  <strong>학생 등록/관리</strong>
+                  <em>수강료 · 요일 · 기준일수 입력</em>
+                  <span class="step-action-hint">학생 관리하러 가기 &rarr;</span>
+                </div>
+              </button>
+              
+              <div class="workflow-connector">&rarr;</div>
+              
+              <button class="workflow-card step-2" data-go-view="calendar" data-calendar-mode="academy" type="button">
+                <span class="step-num">2</span>
+                <div class="step-content">
+                  <strong>출석 달력 기록</strong>
+                  <em>달력에서 출결 및 승단 이력 체크</em>
+                  <span class="step-action-hint">출석 입력하러 가기 &rarr;</span>
+                </div>
+              </button>
+              
+              <div class="workflow-connector">&rarr;</div>
+              
+              <button class="workflow-card step-3 active" data-go-view="dashboard" type="button">
+                <span class="step-num">3</span>
+                <div class="step-content">
+                  <strong>청구금액 확인</strong>
+                  <em>자동 공제된 수강료 확인 및 엑셀 다운</em>
+                  <span class="step-action-hint">현재 화면에서 확인 중</span>
+                </div>
+              </button>
+            </section>
+          </div>
 
           <section class="metric-grid">
             <article class="metric-card accent-green">
-              <span>이번 달 청구</span>
-              <strong id="totalDue">0원</strong>
+              <div class="metric-icon">💵</div>
+              <div class="metric-content">
+                <span>이번 달 총 청구액</span>
+                <strong id="totalDue">0원</strong>
+              </div>
             </article>
             <article class="metric-card accent-amber">
-              <span>공제 대상</span>
-              <strong id="deductionCount">0명</strong>
+              <div class="metric-icon">🔔</div>
+              <div class="metric-content">
+                <span>수강료 공제 대상</span>
+                <strong id="deductionCount">0명</strong>
+              </div>
             </article>
             <article class="metric-card accent-blue">
-              <span>출석 미입력</span>
-              <strong id="unrecordedCount">0명</strong>
+              <div class="metric-icon">✍️</div>
+              <div class="metric-content">
+                <span>출석 미입력 학생</span>
+                <strong id="unrecordedCount">0명</strong>
+              </div>
             </article>
             <article class="metric-card accent-slate">
-              <span>활성 학생</span>
-              <strong id="activeStudentCount">0명</strong>
+              <div class="metric-icon">👥</div>
+              <div class="metric-content">
+                <span>학원 내 활성 학생</span>
+                <strong id="activeStudentCount">0명</strong>
+              </div>
             </article>
           </section>
 
@@ -126,6 +159,31 @@
                   <h2>이번 달 확인</h2>
                 </div>
                 <div id="todoList" class="todo-list"></div>
+              </article>
+              <article class="panel quick-guide-panel">
+                <div class="panel-header">
+                  <h2>💡 초보 원장님 가이드</h2>
+                </div>
+                <div class="quick-guide-content">
+                  <ol class="guide-steps">
+                    <li>
+                      <strong>1. 학생 프로필 입력</strong>
+                      <span>학생 관리 탭에서 이름, 월 수강료, 수업 요일 및 입원일을 등록합니다.</span>
+                    </li>
+                    <li>
+                      <strong>2. 매일 출석 체크</strong>
+                      <span>수업 후 '출석 달력'에서 달력의 날짜를 누르고 출석/결석을 기입합니다.</span>
+                    </li>
+                    <li>
+                      <strong>3. 청구 확인 & 엑셀 저장</strong>
+                      <span>'월별 현황'에서 정산액을 최종 검토하고 'CSV 저장'을 눌러 엑셀로 내보냅니다.</span>
+                    </li>
+                    <li>
+                      <strong>4. 휴원일 등록 (필수)</strong>
+                      <span>명절 등 학원 휴무일은 설정 탭에 등록해 두어야 기준 수업일에서 자동 차감됩니다.</span>
+                    </li>
+                  </ol>
+                </div>
               </article>
             </aside>
           </section>
