@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>바둑학원 출석 청구 관리</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">棋</div>
+          <div>
+            <strong id="brandName">바둑학원</strong>
+            <span>출석 청구 관리</span>
+          </div>
+        </div>
+        <nav class="nav">
+          <button class="nav-item active" data-view="dashboard">월별 현황</button>
+          <button class="nav-item" data-view="students">학생 관리</button>
+          <button class="nav-item" data-view="calendar">출석 달력</button>
+          <button class="nav-item" data-view="settings">설정/백업</button>
+        </nav>
+      </aside>
+
+      <main class="workspace">
+        <header class="topbar">
+          <div>
+            <h1 id="pageTitle">월별 청구</h1>
+            <p id="pageSubtitle">출석과 청구액을 한 화면에서 확인합니다.</p>
+          </div>
+          <div class="month-controls">
+            <button id="prevMonth" class="ghost-button" type="button">이전</button>
+            <label>
+              <span>연도</span>
+              <input id="yearInput" type="number" min="2020" max="2100" />
+            </label>
+            <label>
+              <span>월</span>
+              <input id="monthInput" type="number" min="1" max="12" />
+            </label>
+            <button id="nextMonth" class="ghost-button" type="button">다음</button>
+            <button id="refreshButton" class="primary-button" type="button">새로고침</button>
+          </div>
+        </header>
+
+        <section id="dashboardView" class="view active">
+          <section class="workflow-grid">
+            <button class="workflow-card" data-go-view="students" type="button">
+              <span>1</span>
+              <strong>학생 등록</strong>
+              <em>수강료 · 요일 · 기준일수</em>
+            </button>
+            <button class="workflow-card" data-go-view="calendar" data-calendar-mode="academy" type="button">
+              <span>2</span>
+              <strong>출석 달력</strong>
+              <em>전체 · 학생별 출석</em>
+            </button>
+            <button class="workflow-card active" data-go-view="dashboard" type="button">
+              <span>3</span>
+              <strong>청구 확인</strong>
+              <em>출석 공제 · CSV</em>
+            </button>
+          </section>
+
+          <section class="metric-grid">
+            <article class="metric-card accent-green">
+              <span>이번 달 청구</span>
+              <strong id="totalDue">0원</strong>
+            </article>
+            <article class="metric-card accent-amber">
+              <span>공제 대상</span>
+              <strong id="deductionCount">0명</strong>
+            </article>
+            <article class="metric-card accent-blue">
+              <span>출석 미입력</span>
+              <strong id="unrecordedCount">0명</strong>
+            </article>
+            <article class="metric-card accent-slate">
+              <span>활성 학생</span>
+              <strong id="activeStudentCount">0명</strong>
+            </article>
+          </section>
+
+          <section class="main-grid">
+            <article class="panel billing-panel">
+              <div class="panel-header">
+                <div>
+                  <h2>청구 목록</h2>
+                  <span id="billingCount">0명</span>
+                </div>
+                <div class="button-row">
+                  <button id="exportCsv" class="ghost-button" type="button">CSV 저장</button>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>학생</th>
+                      <th>기준</th>
+                      <th>출석</th>
+                      <th>공제</th>
+                      <th>청구액</th>
+                      <th>상태</th>
+                    </tr>
+                  </thead>
+                  <tbody id="billingRows"></tbody>
+                </table>
+              </div>
+            </article>
+
+            <aside class="side-stack">
+              <article class="panel">
+                <div class="panel-header">
+                  <div>
+                  <h2>학생 청구</h2>
+                    <span id="selectedStudentName">-</span>
+                  </div>
+                </div>
+                <div id="selectedStudentDetail" class="selected-detail"></div>
+              </article>
+              <article class="panel">
+                <div class="panel-header">
+                  <h2>이번 달 확인</h2>
+                </div>
+                <div id="todoList" class="todo-list"></div>
+              </article>
+            </aside>
+          </section>
+        </section>
+
+        <section id="attendanceView" class="view">
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>출석 입력</h2>
+                <span>선택한 날짜의 학생 상태를 빠르게 기록합니다.</span>
+              </div>
+              <div class="button-row">
+                <input id="attendanceDate" type="date" />
+                <input id="attendanceMemo" type="text" placeholder="메모" />
+              </div>
+            </div>
+            <div id="attendanceRows" class="attendance-list"></div>
+          </article>
+        </section>
+
+        <section id="calendarView" class="view">
+          <section class="calendar-layout">
+            <article class="panel calendar-panel">
+              <div class="panel-header">
+                <div>
+                  <h2>출석 달력</h2>
+                  <span id="calendarStudentLabel">-</span>
+                </div>
+                <div class="button-row calendar-toolbar">
+                  <button class="ghost-button calendar-mode-button" data-calendar-mode="academy" type="button">전체 달력</button>
+                  <button class="ghost-button calendar-mode-button" data-calendar-mode="student" type="button">학생 달력</button>
+                  <select id="calendarStudent"></select>
+                </div>
+              </div>
+              <div class="calendar-weekdays">
+                <span>월</span>
+                <span>화</span>
+                <span>수</span>
+                <span>목</span>
+                <span>금</span>
+                <span>토</span>
+                <span>일</span>
+              </div>
+              <div id="studentCalendar" class="student-calendar"></div>
+            </article>
+
+            <aside class="side-stack">
+              <article id="calendarAttendancePanel" class="panel form-panel">
+                <div class="panel-header">
+                  <div>
+                    <h2>선택 날짜</h2>
+                    <span id="calendarSelectedDateLabel">-</span>
+                  </div>
+                </div>
+                <form id="calendarAttendanceForm" class="stack-form">
+                  <input id="calendarSelectedDate" type="hidden" />
+                  <label>출석 상태
+                    <select id="calendarAttendanceStatus">
+                      <option value="">미기록</option>
+                      <option value="present">출석</option>
+                      <option value="absent">결석</option>
+                    </select>
+                  </label>
+                  <label>출석 메모<input id="calendarAttendanceMemo" /></label>
+                  <div class="button-row">
+                    <button class="primary-button" type="submit">출석 저장</button>
+                    <button id="calendarAttendanceClear" class="ghost-button" type="button">출석 삭제</button>
+                  </div>
+                </form>
+              </article>
+
+              <article id="eventPanel" class="panel form-panel">
+                <div class="panel-header">
+                  <div>
+                    <h2>이벤트</h2>
+                    <span>승단 · 대회 · 상담</span>
+                  </div>
+                  <button id="newEvent" class="ghost-button" type="button">새 이벤트</button>
+                </div>
+                <form id="eventForm" class="stack-form">
+                  <input id="eventId" type="hidden" />
+                  <label>종류
+                    <select id="eventType">
+                      <option value="promotion">승단</option>
+                      <option value="tournament">대회</option>
+                      <option value="consultation">상담</option>
+                      <option value="note">메모</option>
+                    </select>
+                  </label>
+                  <label>제목<input id="eventTitle" placeholder="예: 3단 승단" required /></label>
+                  <label>메모<textarea id="eventMemo"></textarea></label>
+                  <div class="button-row">
+                    <button class="primary-button" type="submit">이벤트 저장</button>
+                    <button id="deleteEvent" class="danger-button" type="button">삭제</button>
+                  </div>
+                </form>
+              </article>
+
+              <article class="panel">
+                <div class="panel-header">
+                  <h2>이 날짜 기록</h2>
+                </div>
+                <div id="calendarDayDetail" class="calendar-day-detail"></div>
+              </article>
+            </aside>
+          </section>
+        </section>
+
+        <section id="studentsView" class="view">
+          <section class="split-grid">
+            <article class="panel">
+              <div class="panel-header">
+                <h2>학생 목록</h2>
+                <button id="newStudent" class="ghost-button" type="button">새 학생</button>
+              </div>
+              <div id="studentCards" class="student-list"></div>
+            </article>
+            <article class="panel form-panel">
+              <div class="panel-header">
+                <h2>학생 정보</h2>
+              </div>
+              <form id="studentForm" class="stack-form">
+                <input id="studentId" type="hidden" />
+                <label>학생 이름<input id="studentName" required /></label>
+                <label>보호자<input id="guardianName" /></label>
+                <label>연락처<input id="phone" /></label>
+                <div class="form-row">
+                  <label>입원일<input id="studentEnrollmentDate" type="date" /></label>
+                  <label>퇴원일<input id="studentDischargeDate" type="date" /></label>
+                </div>
+                <div class="form-row">
+                  <label>월수강료<input id="monthlyFee" type="number" min="0" /></label>
+                  <label>월 기준일수<input id="scheduledDays" type="number" min="0" /></label>
+                </div>
+                <fieldset class="weekday-field">
+                  <legend>수업 요일</legend>
+                  <label><input type="checkbox" value="0" />월</label>
+                  <label><input type="checkbox" value="1" />화</label>
+                  <label><input type="checkbox" value="2" />수</label>
+                  <label><input type="checkbox" value="3" />목</label>
+                  <label><input type="checkbox" value="4" />금</label>
+                  <label><input type="checkbox" value="5" />토</label>
+                  <label><input type="checkbox" value="6" />일</label>
+                </fieldset>
+                <label>메모<textarea id="studentMemo"></textarea></label>
+                <label class="inline-check"><input id="studentActive" type="checkbox" checked />활성</label>
+                <div class="button-row">
+                  <button class="primary-button" type="submit">저장</button>
+                  <button id="deactivateStudent" class="danger-button" type="button">비활성</button>
+                  <button id="deleteStudent" class="danger-button" type="button">삭제</button>
+                </div>
+              </form>
+            </article>
+          </section>
+        </section>
+
+        <section id="settingsView" class="view">
+          <section class="split-grid">
+            <article class="panel form-panel">
+              <div class="panel-header">
+                <h2>기본 설정</h2>
+              </div>
+              <form id="settingsForm" class="stack-form">
+                <label>학원명<input id="academyName" /></label>
+                <label>반올림 단위
+                  <select id="roundingUnit">
+                    <option value="1">1원</option>
+                    <option value="10">10원</option>
+                    <option value="100">100원</option>
+                    <option value="1000">1,000원</option>
+                  </select>
+                </label>
+                <button class="primary-button" type="submit">설정 저장</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-header">
+                <h2>휴원일/데이터</h2>
+              </div>
+              <form id="closureForm" class="inline-form">
+                <input id="closureDate" type="date" />
+                <input id="closureLabel" placeholder="사유" />
+                <button class="ghost-button" type="submit">추가</button>
+              </form>
+              <div id="closureList" class="closure-list"></div>
+              <div class="divider"></div>
+              <div class="button-row">
+                <button id="downloadBackup" class="ghost-button" type="button">백업 저장</button>
+                <button id="restoreBackup" class="ghost-button" type="button">백업 복원</button>
+                <input id="restoreFile" type="file" accept="application/json" hidden />
+              </div>
+            </article>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <div id="toast" class="toast"></div>
+    <script src="./app.js"></script>
+  </body>
+</html>
