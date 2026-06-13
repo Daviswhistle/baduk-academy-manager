@@ -54,7 +54,10 @@ python -m app.server
 
 ```bat
 py -3 -m pip install pyinstaller
-py -3 -m PyInstaller --noconsole --name BadukAcademyManager app\main.py
+py -3 -m PyInstaller --noconsole --add-data "web;web" --name BadukAcademyManager app\main.py
 ```
+
+> [!NOTE]
+> 리눅스 또는 macOS 환경에서 빌드하는 경우, `--add-data` 옵션의 구분자로 세미콜론(`;`) 대신 콜론(`:`)을 사용해야 합니다. (예: `web:web`)
 
 생성된 `dist\BadukAcademyManager\BadukAcademyManager.exe`를 실행하면 됩니다.

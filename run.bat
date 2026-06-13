@@ -1,5 +1,5 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-py -3 -m app.server
+py -3 -m app.main
 if errorlevel 1 pause

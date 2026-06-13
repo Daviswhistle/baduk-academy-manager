@@ -947,10 +947,17 @@ function bindEvents() {
   $("#restoreFile").addEventListener("change", async (event) => {
     const file = event.target.files[0];
     if (!file) return;
-    const payload = JSON.parse(await file.text());
-    await request("/api/restore", { method: "POST", body: JSON.stringify(payload) });
-    await loadState();
-    showToast("백업을 복원했습니다.");
+    try {
+      const payload = JSON.parse(await file.text());
+      await request("/api/restore", { method: "POST", body: JSON.stringify(payload) });
+      await loadState();
+      showToast("백업을 성공적으로 복원했습니다.");
+    } catch (err) {
+      console.error(err);
+      alert("백업 파일 복원에 실패했습니다. 올바른 백업 파일(JSON)인지 확인해 주세요.\n오류: " + err.message);
+    } finally {
+      event.target.value = "";
+    }
   });
 }
 

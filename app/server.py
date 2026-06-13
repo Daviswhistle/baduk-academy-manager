@@ -19,7 +19,10 @@ from .billing import STATUS_ABSENT, STATUS_PRESENT, BillingInput, calculate_stud
 from .db import AcademyRepository
 
 
-ROOT = Path(__file__).resolve().parents[1]
+if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+    ROOT = Path(sys._MEIPASS)
+else:
+    ROOT = Path(__file__).resolve().parents[1]
 WEB_ROOT = ROOT / "web"
 
 
@@ -205,8 +208,10 @@ class AcademyHandler(BaseHTTPRequestHandler):
             self.send_bytes(body, "text/csv; charset=utf-8", f"baduk_billing_{year:04d}-{month:02d}.csv")
             return
         if parsed.path == "/api/backup.json":
+            from datetime import date
             body = json.dumps(self.repo.to_backup_dict(), ensure_ascii=False, indent=2).encode("utf-8")
-            self.send_bytes(body, "application/json; charset=utf-8", "baduk_academy_backup.json")
+            filename = f"baduk_academy_backup_{date.today().isoformat()}.json"
+            self.send_bytes(body, "application/json; charset=utf-8", filename)
             return
         self.send_error(HTTPStatus.NOT_FOUND)
 
