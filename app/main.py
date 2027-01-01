@@ -30,6 +30,7 @@ class WebServerThread(threading.Thread):
         self.repo = repo
         self.port = port
         self.daemon = True
+        self.failure: str | None = None
 
         # 포트 바인딩 예외를 메인 스레드에서 즉시 잡을 수 있도록 초기화 시 소켓을 연다.
         handler = type("BoundAcademyHandler", (AcademyHandler,), {})
@@ -39,17 +40,15 @@ class WebServerThread(threading.Thread):
     def run(self) -> None:
         try:
             self.server.serve_forever()
-        except Exception:
-            pass
+        except Exception as exc:
+            self.failure = str(exc) or type(exc).__name__
         finally:
-            # 안전하게 소켓 리소스를 정리한다.
-            if self.server:
-                self.server.server_close()
+            self.server.server_close()
 
     def stop(self) -> None:
-        if self.server:
-            # serve_forever() 루프를 정지시킨다.
+        if self.is_alive():
             self.server.shutdown()
+            self.join()
 
 
 class LauncherApp:
@@ -97,24 +96,24 @@ class LauncherApp:
         title_label.pack(pady=(0, 6))
 
         # 동작 상태 정보 라벨
-        status_label = ttk.Label(
+        self.status_label = ttk.Label(
             main_frame,
             text=f"로컬 웹 서버가 정상 작동 중입니다. (포트: {self.port})",
             font=("맑은 고딕", 10),
             foreground="#10b981",
         )
-        status_label.pack(pady=(0, 24))
+        self.status_label.pack(pady=(0, 24))
 
         # 제어 버튼 레이아웃
         btn_frame = ttk.Frame(main_frame)
         btn_frame.pack(fill="x")
 
-        open_btn = ttk.Button(
+        self.open_btn = ttk.Button(
             btn_frame,
             text="브라우저 열기",
             command=self.open_browser,
         )
-        open_btn.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.open_btn.pack(side="left", fill="x", expand=True, padx=(0, 6))
 
         exit_btn = ttk.Button(
             btn_frame,
@@ -123,17 +122,28 @@ class LauncherApp:
         )
         exit_btn.pack(side="right", fill="x", expand=True, padx=(6, 0))
 
-        # 실행 시 브라우저 자동 실행
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.check_server()
         self.open_browser()
 
-        # 창의 닫기 버튼(X)을 눌러도 서버 프로세스가 안전하게 종료되도록 콜백 연결
-        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+    def check_server(self) -> None:
+        if self.server_thread.is_alive():
+            self.monitor_id = self.root.after(500, self.check_server)
+            return
+
+        self.monitor_id = None
+        self.status_label.configure(text="로컬 웹 서버가 중단되었습니다.", foreground="#b91c1c")
+        self.open_btn.configure(state="disabled")
+        reason = self.server_thread.failure or "서버가 예기치 않게 종료되었습니다."
+        messagebox.showerror("서버 중단", f"{reason}\n프로그램을 다시 실행해 주세요.", parent=self.root)
 
     def open_browser(self) -> None:
-        webbrowser.open(f"http://127.0.0.1:{self.port}/")
+        if self.server_thread.is_alive():
+            webbrowser.open(f"http://127.0.0.1:{self.port}/")
 
     def on_close(self) -> None:
-        # 웹 서버를 끄고 Tkinter 윈도우 파괴
+        if self.monitor_id is not None:
+            self.root.after_cancel(self.monitor_id)
         self.server_thread.stop()
         self.root.destroy()
 
