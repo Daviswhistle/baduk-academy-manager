@@ -12,9 +12,8 @@ from tkinter import filedialog, messagebox, ttk
 from .billing import (
     STATUS_ABSENT,
     STATUS_PRESENT,
-    BillingInput,
     BillingResult,
-    calculate_student_bill,
+    stored_student_bill,
     format_weekdays,
     parse_weekdays,
 )
@@ -36,8 +35,7 @@ def month_key(year: int, month: int) -> str:
 
 
 def validate_date(value: str) -> str:
-    datetime.strptime(value, "%Y-%m-%d")
-    return value
+    return datetime.strptime(value, "%Y-%m-%d").date().isoformat()
 
 
 class AcademyApp:
@@ -60,6 +58,8 @@ class AcademyApp:
         self.phone_var = tk.StringVar()
         self.monthly_fee_var = tk.StringVar(value="200000")
         self.scheduled_days_var = tk.StringVar(value="8")
+        self.enrollment_date_var = tk.StringVar()
+        self.discharge_date_var = tk.StringVar()
         self.student_active_var = tk.BooleanVar(value=True)
         self.weekday_vars = [tk.BooleanVar(value=False) for _ in range(7)]
 
@@ -243,6 +243,8 @@ class AcademyApp:
             ("연락처", self.phone_var),
             ("월수강료", self.monthly_fee_var),
             ("월 기준일수", self.scheduled_days_var),
+            ("입원일 (YYYY-MM-DD)", self.enrollment_date_var),
+            ("퇴원일 (YYYY-MM-DD)", self.discharge_date_var),
         ):
             ttk.Label(form, text=label).grid(row=row, column=0, sticky="w", pady=3)
             ttk.Entry(form, textvariable=variable).grid(row=row, column=1, sticky="ew", pady=3)
@@ -353,6 +355,8 @@ class AcademyApp:
         self.phone_var.set("")
         self.monthly_fee_var.set("200000")
         self.scheduled_days_var.set("8")
+        self.enrollment_date_var.set("")
+        self.discharge_date_var.set("")
         self.student_active_var.set(True)
         for var in self.weekday_vars:
             var.set(False)
@@ -378,6 +382,8 @@ class AcademyApp:
         self.phone_var.set(student["phone"])
         self.monthly_fee_var.set(str(student["monthly_fee"]))
         self.scheduled_days_var.set(str(student["scheduled_days"]))
+        self.enrollment_date_var.set(student["enrollment_date"])
+        self.discharge_date_var.set(student["discharge_date"])
         self.student_active_var.set(bool(student["active"]))
         selected_weekdays = set(parse_weekdays(student["class_weekdays"]))
         for index, var in enumerate(self.weekday_vars):
@@ -397,6 +403,8 @@ class AcademyApp:
                     "monthly_fee": int(self.monthly_fee_var.get() or 0),
                     "scheduled_days": int(self.scheduled_days_var.get() or 0),
                     "class_weekdays": weekdays,
+                    "enrollment_date": self.enrollment_date_var.get(),
+                    "discharge_date": self.discharge_date_var.get(),
                     "active": 1 if self.student_active_var.get() else 0,
                     "memo": self.student_memo.get("1.0", "end").strip(),
                 }
@@ -522,15 +530,9 @@ class AcademyApp:
         self.billing_results.clear()
         self.billing_tree.delete(*self.billing_tree.get_children())
         for student in students:
-            result = calculate_student_bill(
-                BillingInput(
-                    student_id=int(student["id"]),
-                    name=student["name"],
-                    monthly_fee=int(student["monthly_fee"]),
-                    scheduled_days=int(student["scheduled_days"]),
-                    class_weekdays=student["class_weekdays"],
-                    attendance_by_date=attendance.get(int(student["id"]), {}),
-                ),
+            result = stored_student_bill(
+                student,
+                attendance.get(int(student["id"]), {}),
                 year=year,
                 month=month,
                 closure_dates=closures,
@@ -545,12 +547,12 @@ class AcademyApp:
                     student["name"],
                     student["guardian_name"],
                     student["phone"],
-                    result.expected_days,
-                    result.present_days,
-                    result.missed_days,
+                    result.expected_days if result.expected_days is not None else "—",
+                    result.present_days if result.present_days is not None else "—",
+                    result.missed_days if result.missed_days is not None else "—",
                     money(result.monthly_fee),
-                    money(result.due_amount),
-                    result.alert,
+                    money(result.due_amount) if result.due_amount is not None else "날짜 확인",
+                    "웹에서 출석일 수정" if result.invalid_attendance_date else result.alert,
                 ),
             )
 
@@ -562,8 +564,10 @@ class AcademyApp:
 
     def export_billing_csv(self) -> None:
         year, month, key, _rounding_unit = self._current_billing_context()
-        if not self.billing_results:
-            self.refresh_billing()
+        self.refresh_billing()
+        if any(row.due_amount is None for row in self.billing_results.values()):
+            messagebox.showerror("날짜 오류", "날짜를 수정한 뒤 내보내세요. 잘못된 출석일은 웹에서 수정할 수 있습니다.")
+            return
         path = filedialog.asksaveasfilename(
             title="CSV 저장",
             defaultextension=".csv",
