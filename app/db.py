@@ -75,6 +75,7 @@ class AcademyRepository:
         with self.connect() as conn:
             conn.executescript(
                 """
+                BEGIN IMMEDIATE;
                 CREATE TABLE IF NOT EXISTS students (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL,
@@ -133,13 +134,10 @@ class AcademyRepository:
                     ON student_events(student_id, event_date);
                 """
             )
-            # 하위 호환성 유지: 기존 데이터베이스에 신규 컬럼이 없을 경우 ALTER TABLE로 추가
-            for col in ["enrollment_date", "discharge_date"]:
-                try:
+            columns = {row["name"].lower() for row in conn.execute("PRAGMA table_info(students)")}
+            for col in ("enrollment_date", "discharge_date"):
+                if col not in columns:
                     conn.execute(f"ALTER TABLE students ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
-                except sqlite3.OperationalError:
-                    # 컬럼이 이미 존재하면 OperationalError(duplicate column name)가 나므로 안전하게 무시
-                    pass
             self._ensure_default_settings(conn)
 
     def _ensure_default_settings(self, conn: sqlite3.Connection) -> None:
