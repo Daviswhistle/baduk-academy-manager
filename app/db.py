@@ -12,6 +12,8 @@ from pathlib import Path
 from collections.abc import Iterator
 from typing import Any
 
+from .billing import calendar_date, parse_attendance_date, registration_period
+
 
 APP_DIR_NAME = "BadukAcademyManager"
 DB_FILE_NAME = "baduk_academy.sqlite3"
@@ -185,6 +187,8 @@ class AcademyRepository:
         if not values["name"]:
             raise ValueError("학생 이름은 필수입니다.")
 
+        registration_period(values["enrollment_date"], values["discharge_date"])
+
         student_id = student.get("id")
         with self.connect() as conn:
             if student_id:
@@ -302,6 +306,7 @@ class AcademyRepository:
         status: str,
         memo: str = "",
     ) -> None:
+        parse_attendance_date(attendance_date)
         now = self._now()
         with self.connect() as conn:
             conn.execute(
@@ -317,6 +322,24 @@ class AcademyRepository:
                 """,
                 (student_id, attendance_date, status, memo.strip(), now, now),
             )
+
+    def correct_attendance_date(self, student_id: int, original: str, corrected: str) -> None:
+        if not isinstance(original, str) or calendar_date(original) is not None:
+            raise ValueError("잘못된 출석일만 수정할 수 있습니다.")
+        parse_attendance_date(corrected)
+        with self.connect() as conn:
+            try:
+                changed = conn.execute(
+                    """UPDATE attendance SET attendance_date = ?, updated_at = ?
+                       WHERE student_id = ? AND attendance_date = ?""",
+                    (corrected, self._now(), student_id, original),
+                )
+            except sqlite3.IntegrityError as exc:
+                if exc.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+                    raise
+                raise ValueError("이 날짜에는 이미 출석 기록이 있습니다.") from exc
+            if changed.rowcount != 1:
+                raise ValueError("기존 출석 기록이 없습니다. 새로고침 후 확인해 주세요.")
 
     def delete_attendance(self, student_id: int, attendance_date: str) -> None:
         with self.connect() as conn:

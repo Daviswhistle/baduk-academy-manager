@@ -31,6 +31,7 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => Array.from(document.querySelectorAll(selector));
 
 function formatMoney(value) {
+  if (value === null) return "날짜 확인";
   return `${Number(value || 0).toLocaleString("ko-KR")}원`;
 }
 
@@ -220,6 +221,7 @@ function renderWorkflow() {
 function renderMetrics() {
   const summary = state.data.summary;
   $("#totalDue").textContent = formatMoney(summary.total_due);
+  $("#exportCsv").disabled = summary.total_due === null;
   $("#deductionCount").textContent = `${summary.deduction_count}명`;
   $("#unrecordedCount").textContent = `${summary.unrecorded_count}명`;
   $("#activeStudentCount").textContent = `${summary.active_student_count}명`;
@@ -255,11 +257,12 @@ function renderBilling() {
       (row) => `
         <tr data-student-id="${row.student_id}" class="${row.student_id === state.selectedStudentId ? "selected" : ""}">
           <td><strong>${row.name}</strong><br><span>${row.guardian_name} · ${row.phone}</span></td>
+          ${row.due_amount === null ? `<td colspan="4">${row.alert}</td><td><button class="ghost-button" type="button">날짜 수정</button></td>` : `
           <td>${row.expected_days}</td>
           <td>${row.present_days}</td>
           <td>${row.missed_days}</td>
           <td class="amount">${formatMoney(row.due_amount)}</td>
-          <td>${alertChip(row.alert)}</td>
+          <td>${alertChip(row.alert)}</td>`}
         </tr>
       `
     )
@@ -268,13 +271,43 @@ function renderBilling() {
   $$("#billingRows tr").forEach((row) => {
     row.addEventListener("click", () => {
       state.selectedStudentId = Number(row.dataset.studentId);
-      openStudentCalendar(state.selectedStudentId);
+      const billing = selectedBillingRow();
+      if (billing.invalid_attendance_date) {
+        correctAttendanceDate(billing);
+      } else if (billing.due_amount === null) {
+        switchView("students");
+        fillStudentForm(billing.student_id);
+      } else {
+        openStudentCalendar(state.selectedStudentId);
+      }
     });
   });
 }
 
+async function correctAttendanceDate(row) {
+  const original = row.invalid_attendance_date;
+  const detail = attendanceDetail(row.student_id, original);
+  const date = window.prompt(
+    `${row.name} · ${original} · ${attendanceLabel(detail?.status)}
+출석 기록의 올바른 날짜를 YYYY-MM-DD 형식으로 입력하세요.`
+  );
+  if (!date) return;
+  try {
+    await request("/api/attendance/date", {
+      method: "POST",
+      body: JSON.stringify({ student_id: row.student_id, original, date: date.trim() }),
+    });
+    await loadState();
+    showToast("출석일을 수정했습니다.");
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
 function renderTodo() {
-  const items = [];
+  const items = state.data.billing
+    .filter((row) => row.due_amount === null)
+    .map((row) => ({ title: `${row.name} 날짜 오류`, detail: "청구 목록에서 날짜를 수정한 뒤 내보내세요." }));
   state.data.billing
     .filter((row) => row.alert === "출석 미입력")
     .forEach((row) => items.push({ title: `${row.name} 출석 미입력`, detail: "청구 전 출석 기록 확인" }));
@@ -304,6 +337,11 @@ function renderSelectedStudentDetail() {
         <span>학생 등록 화면에서 첫 학생을 저장하세요.</span>
       </div>
     `;
+    return;
+  }
+
+  if (row.due_amount === null) {
+    $("#selectedStudentDetail").textContent = row.alert;
     return;
   }
 
@@ -656,6 +694,10 @@ function fillEventForm(eventId) {
   renderCalendar();
 }
 
+function studentDateLabel(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "날짜 확인";
+}
+
 function renderStudents() {
   ensureStudentFormDefaults();
   $("#studentCards").innerHTML = state.data.students
@@ -664,8 +706,8 @@ function renderStudents() {
         .map(
           (student) => {
             let dateLabel = "";
-            if (student.enrollment_date) dateLabel += ` · 입원: ${student.enrollment_date}`;
-            if (student.discharge_date) dateLabel += ` · 퇴원: ${student.discharge_date}`;
+            if (student.enrollment_date) dateLabel += ` · 입원: ${studentDateLabel(student.enrollment_date)}`;
+            if (student.discharge_date) dateLabel += ` · 퇴원: ${studentDateLabel(student.discharge_date)}`;
             return `
         <article class="student-card" data-student-card="${student.id}">
           <div>
@@ -713,8 +755,17 @@ function fillStudentForm(studentId) {
   $("#studentName").value = student.name;
   $("#guardianName").value = student.guardian_name;
   $("#phone").value = student.phone;
-  $("#studentEnrollmentDate").value = student.enrollment_date || "";
-  $("#studentDischargeDate").value = student.discharge_date || "";
+  for (const [field, value] of [
+    [$("#studentEnrollmentDate"), student.enrollment_date],
+    [$("#studentDischargeDate"), student.discharge_date],
+  ]) {
+    field.type = "date";
+    field.value = value;
+    if (value && !field.value) {
+      field.type = "text";
+      field.value = value;
+    }
+  }
   $("#monthlyFee").value = student.monthly_fee;
   $("#scheduledDays").value = student.scheduled_days;
   $("#studentMemo").value = student.memo || "";
@@ -728,6 +779,8 @@ function fillStudentForm(studentId) {
 function clearStudentForm() {
   $("#studentForm").reset();
   $("#studentId").value = "";
+  $("#studentEnrollmentDate").type = "date";
+  $("#studentDischargeDate").type = "date";
   $("#studentEnrollmentDate").value = "";
   $("#studentDischargeDate").value = "";
   $("#monthlyFee").value = 200000;
@@ -737,6 +790,8 @@ function clearStudentForm() {
 
 function ensureStudentFormDefaults() {
   if ($("#studentId").value || $("#studentName").value || $("#monthlyFee").value) return;
+  $("#studentEnrollmentDate").type = "date";
+  $("#studentDischargeDate").type = "date";
   $("#studentEnrollmentDate").value = "";
   $("#studentDischargeDate").value = "";
   $("#monthlyFee").value = 200000;
@@ -868,22 +923,27 @@ function bindEvents() {
   $("#studentForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const weekdays = $$(".weekday-field input:checked").map((input) => input.value).join(",");
-    await request("/api/students", {
-      method: "POST",
-      body: JSON.stringify({
-        id: $("#studentId").value || null,
-        name: $("#studentName").value,
-        guardian_name: $("#guardianName").value,
-        phone: $("#phone").value,
-        enrollment_date: $("#studentEnrollmentDate").value || "",
-        discharge_date: $("#studentDischargeDate").value || "",
-        monthly_fee: Number($("#monthlyFee").value || 0),
-        scheduled_days: Number($("#scheduledDays").value || 0),
-        class_weekdays: weekdays,
-        memo: $("#studentMemo").value,
-        active: $("#studentActive").checked ? 1 : 0,
-      }),
-    });
+    try {
+      await request("/api/students", {
+        method: "POST",
+        body: JSON.stringify({
+          id: $("#studentId").value || null,
+          name: $("#studentName").value,
+          guardian_name: $("#guardianName").value,
+          phone: $("#phone").value,
+          enrollment_date: $("#studentEnrollmentDate").value || "",
+          discharge_date: $("#studentDischargeDate").value || "",
+          monthly_fee: Number($("#monthlyFee").value || 0),
+          scheduled_days: Number($("#scheduledDays").value || 0),
+          class_weekdays: weekdays,
+          memo: $("#studentMemo").value,
+          active: $("#studentActive").checked ? 1 : 0,
+        }),
+      });
+    } catch (error) {
+      showToast(error.message);
+      return;
+    }
     await loadState();
     showToast("학생 정보를 저장했습니다.");
   });

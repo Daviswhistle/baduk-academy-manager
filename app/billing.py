@@ -56,13 +56,48 @@ class BillingInput:
 class BillingResult:
     student_id: int
     name: str
-    expected_days: int
-    present_days: int
-    missed_days: int
-    extra_days: int
+    expected_days: int | None
+    present_days: int | None
+    missed_days: int | None
+    extra_days: int | None
     monthly_fee: int
-    due_amount: int
+    due_amount: int | None
     alert: str
+    invalid_attendance_date: str | None = None
+
+
+class BillingDateError(ValueError):
+    def __init__(self, message: str, attendance_date: str | None = None):
+        super().__init__(message)
+        self.attendance_date = attendance_date
+
+
+def calendar_date(value: str) -> date | None:
+    """월별 조회 및 달력의 키와 동일한 YYYY-MM-DD 표기만 날짜로 인정한다."""
+    try:
+        day = date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return day if value == day.isoformat() else None
+
+
+def parse_attendance_date(value: str) -> date:
+    day = calendar_date(value)
+    if day is None:
+        raise BillingDateError("출석일을 YYYY-MM-DD 형식의 올바른 날짜로 입력하세요.", value)
+    return day
+
+
+def registration_period(enrollment: str | None, discharge: str | None) -> tuple[date | None, date | None]:
+    start = calendar_date(enrollment) if enrollment else None
+    end = calendar_date(discharge) if discharge else None
+    if enrollment and start is None:
+        raise BillingDateError("입원일을 YYYY-MM-DD 형식의 올바른 날짜로 입력하세요.")
+    if discharge and end is None:
+        raise BillingDateError("퇴원일을 YYYY-MM-DD 형식의 올바른 날짜로 입력하세요.")
+    if start and end and start > end:
+        raise BillingDateError("퇴원일이 입원일보다 빠릅니다.")
+    return start, end
 
 
 def parse_weekdays(value: str | None) -> list[int]:
@@ -132,36 +167,19 @@ def expected_class_dates(
     입원일(enrollment_date)이 있으면 그 날짜 이후부터,
     퇴원일(discharge_date)이 있으면 그 날짜 이전까지만 수업일로 계산한다.
     """
+    enroll_d, discharge_d = registration_period(enrollment_date, discharge_date)
+    days = _registered_dates(iter_month_dates(year, month), enroll_d, discharge_d)
+    return _class_dates(days, class_weekdays, closure_dates)
+
+
+def _registered_dates(days: list[date], start: date | None, end: date | None) -> list[date]:
+    return [day for day in days if (not start or day >= start) and (not end or day <= end)]
+
+
+def _class_dates(days: list[date], class_weekdays: str | None, closure_dates: set[str] | None) -> list[date]:
     weekdays = set(parse_weekdays(class_weekdays))
-    if not weekdays:
-        return []
-
     closures = closure_dates or set()
-    
-    enroll_d = None
-    if enrollment_date:
-        try:
-            enroll_d = date.fromisoformat(enrollment_date)
-        except ValueError:
-            pass
-
-    discharge_d = None
-    if discharge_date:
-        try:
-            discharge_d = date.fromisoformat(discharge_date)
-        except ValueError:
-            pass
-
-    valid_dates = []
-    for day in iter_month_dates(year, month):
-        if enroll_d and day < enroll_d:
-            continue
-        if discharge_d and day > discharge_d:
-            continue
-        if day.weekday() in weekdays and day.isoformat() not in closures:
-            valid_dates.append(day)
-
-    return valid_dates
+    return [day for day in days if day.weekday() in weekdays and day.isoformat() not in closures]
 
 
 def round_currency(amount: Decimal, unit: int) -> int:
@@ -189,46 +207,14 @@ def calculate_student_bill(
     """
     attendance_by_date = bill_input.attendance_by_date or {}
     month_prefix = f"{year:04d}-{month:02d}-"
-    month_records = {
-        day: status
-        for day, status in attendance_by_date.items()
-        if day.startswith(month_prefix)
-    }
-
-    enroll_d = None
-    if bill_input.enrollment_date:
-        try:
-            enroll_d = date.fromisoformat(bill_input.enrollment_date)
-        except ValueError:
-            pass
-
-    discharge_d = None
-    if bill_input.discharge_date:
-        try:
-            discharge_d = date.fromisoformat(bill_input.discharge_date)
-        except ValueError:
-            pass
+    enroll_d, discharge_d = registration_period(bill_input.enrollment_date, bill_input.discharge_date)
 
     # 등록 기간 내의 날짜 비율 계산 (일할 계산 보정용)
     month_dates = iter_month_dates(year, month)
     total_days_count = len(month_dates)
-    registered_days_count = 0
-    for day in month_dates:
-        if enroll_d and day < enroll_d:
-            continue
-        if discharge_d and day > discharge_d:
-            continue
-        registered_days_count += 1
-
-    expected_dates = expected_class_dates(
-        year,
-        month,
-        bill_input.class_weekdays,
-        closure_dates=closure_dates,
-        enrollment_date=bill_input.enrollment_date,
-        discharge_date=bill_input.discharge_date,
-    )
-    
+    registered_dates = _registered_dates(month_dates, enroll_d, discharge_d)
+    registered_days_count = len(registered_dates)
+    expected_dates = _class_dates(registered_dates, bill_input.class_weekdays, closure_dates)
     if expected_dates:
         expected_days = len(expected_dates)
     else:
@@ -242,19 +228,14 @@ def calculate_student_bill(
 
     # 실제 등록 기간 내에 등원한 출석 기록만 집계
     present_days = 0
-    for day_str, status in month_records.items():
-        if status in PRESENT_ATTENDANCE_STATUSES:
-            try:
-                day_d = date.fromisoformat(day_str)
-                if enroll_d and day_d < enroll_d:
-                    continue
-                if discharge_d and day_d > discharge_d:
-                    continue
-                present_days += 1
-            except ValueError:
-                pass
-
-    recorded_days = len(month_records)
+    recorded_days = 0
+    for day_str, status in attendance_by_date.items():
+        if not day_str.startswith(month_prefix):
+            continue
+        day_d = parse_attendance_date(day_str)
+        recorded_days += 1
+        if status in PRESENT_ATTENDANCE_STATUSES and day_d in registered_dates:
+            present_days += 1
 
     if expected_days <= 0:
         due_amount = 0
@@ -288,3 +269,35 @@ def calculate_student_bill(
         due_amount=due_amount,
         alert=alert,
     )
+
+
+def stored_student_bill(
+    student: dict,
+    attendance: dict[str, str],
+    *,
+    year: int,
+    month: int,
+    closure_dates: set[str],
+    rounding_unit: int,
+) -> BillingResult:
+    """잘못된 과거 자료가 있어도 나머지 학생의 계산과 편집은 유지한다."""
+    data = BillingInput(
+        student_id=int(student["id"]),
+        name=student["name"],
+        monthly_fee=int(student["monthly_fee"]),
+        scheduled_days=int(student["scheduled_days"]),
+        class_weekdays=student["class_weekdays"],
+        enrollment_date=student["enrollment_date"],
+        discharge_date=student["discharge_date"],
+        attendance_by_date=attendance,
+    )
+    try:
+        return calculate_student_bill(
+            data, year=year, month=month, closure_dates=closure_dates, rounding_unit=rounding_unit
+        )
+    except BillingDateError as exc:
+        return BillingResult(
+            student_id=data.student_id, name=data.name, monthly_fee=data.monthly_fee,
+            expected_days=None, present_days=None, missed_days=None, extra_days=None,
+            due_amount=None, alert=str(exc), invalid_attendance_date=exc.attendance_date,
+        )

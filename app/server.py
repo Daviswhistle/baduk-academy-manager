@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .billing import STATUS_ABSENT, STATUS_PRESENT, BillingInput, calculate_student_bill, format_weekdays
+from .billing import STATUS_ABSENT, STATUS_PRESENT, BillingDateError, format_weekdays, stored_student_bill
 from .db import AcademyRepository
 
 
@@ -44,17 +44,9 @@ def billing_state(repo: AcademyRepository, year: int, month: int) -> dict[str, o
     billing_rows: list[dict[str, object]] = []
     for student in active_students:
         student_id = int(student["id"])
-        result = calculate_student_bill(
-            BillingInput(
-                student_id=student_id,
-                name=student["name"],
-                monthly_fee=int(student["monthly_fee"]),
-                scheduled_days=int(student["scheduled_days"]),
-                class_weekdays=student["class_weekdays"],
-                enrollment_date=str(student.get("enrollment_date") or ""),
-                discharge_date=str(student.get("discharge_date") or ""),
-                attendance_by_date=attendance.get(student_id, {}),
-            ),
+        result = stored_student_bill(
+            student,
+            attendance.get(student_id, {}),
             year=year,
             month=month,
             closure_dates=closure_dates,
@@ -76,11 +68,13 @@ def billing_state(repo: AcademyRepository, year: int, month: int) -> dict[str, o
             "monthly_fee": result.monthly_fee,
             "due_amount": result.due_amount,
             "alert": result.alert,
+            "invalid_attendance_date": result.invalid_attendance_date,
         }
         billing_rows.append(row)
 
+    complete = all(row["due_amount"] is not None for row in billing_rows)
     summary = {
-        "total_due": sum(int(row["due_amount"]) for row in billing_rows),
+        "total_due": sum(int(row["due_amount"]) for row in billing_rows) if complete else None,
         "deduction_count": sum(1 for row in billing_rows if row["alert"] == "공제 대상"),
         "unrecorded_count": sum(1 for row in billing_rows if row["alert"] == "출석 미입력"),
         "active_student_count": len(active_students),
@@ -104,6 +98,8 @@ def billing_state(repo: AcademyRepository, year: int, month: int) -> dict[str, o
 
 def billing_csv(repo: AcademyRepository, year: int, month: int) -> bytes:
     state = billing_state(repo, year, month)
+    if state["summary"]["total_due"] is None:
+        raise BillingDateError("청구 목록의 날짜 오류를 수정한 뒤 내보내세요.")
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(
@@ -204,7 +200,11 @@ class AcademyHandler(BaseHTTPRequestHandler):
             self.send_json(billing_state(self.repo, year, month))
             return
         if parsed.path == "/api/export/billing.csv":
-            body = billing_csv(self.repo, year, month)
+            try:
+                body = billing_csv(self.repo, year, month)
+            except BillingDateError as exc:
+                self.send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
             self.send_bytes(body, "text/csv; charset=utf-8", f"baduk_billing_{year:04d}-{month:02d}.csv")
             return
         if parsed.path == "/api/backup.json":
@@ -234,6 +234,10 @@ class AcademyHandler(BaseHTTPRequestHandler):
                 memo = str(payload.get("memo", ""))
                 for student_id in payload.get("student_ids", []):
                     self.repo.set_attendance(int(student_id), date_value, status, memo)
+                self.send_json({"ok": True})
+                return
+            if parsed.path == "/api/attendance/date":
+                self.repo.correct_attendance_date(int(payload["student_id"]), payload["original"], payload["date"])
                 self.send_json({"ok": True})
                 return
             if parsed.path == "/api/settings":
